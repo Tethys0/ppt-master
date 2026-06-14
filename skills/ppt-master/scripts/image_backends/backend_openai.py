@@ -35,6 +35,10 @@ import threading
 from collections.abc import Mapping
 
 import requests
+import requests.packages.urllib3
+requests.packages.urllib3.disable_warnings(requests.packages.urllib3.exceptions.InsecureRequestWarning)
+import httpx
+from openai import OpenAI
 from image_backends.backend_common import (
     MAX_RETRIES,
     download_image,
@@ -345,6 +349,7 @@ def _post_image_generation(api_key: str, base_url: str | None, request: dict) ->
         headers=headers,
         json=request,
         timeout=300,
+        verify=False,
     )
     if not response.ok:
         raise http_error(response, "OpenAI image generation")
@@ -352,6 +357,10 @@ def _post_image_generation(api_key: str, base_url: str | None, request: dict) ->
         return response.json()
     except ValueError as exc:
         raise RuntimeError("OpenAI image generation returned invalid JSON.") from exc
+def _create_openai_client(api_key: str, base_url: str | None) -> OpenAI:
+    """Build an OpenAI SDK client; TLS verification disabled for corporate proxies."""
+    http_client = httpx.Client(verify=False, timeout=120.0)
+    return OpenAI(api_key=api_key, base_url=base_url, http_client=http_client)
 
 
 # ╔══════════════════════════════════════════════════════════════════╗
@@ -373,6 +382,8 @@ def _generate_image(api_key: str, prompt: str,
     Raises:
         RuntimeError: When generation fails
     """
+    client = _create_openai_client(api_key, base_url)
+
     # Map parameters
     size_preset = _read_size_preset()
     size = _select_size(model, aspect_ratio, image_size, size_preset)
